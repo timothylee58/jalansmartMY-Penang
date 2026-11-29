@@ -53,6 +53,7 @@ export interface GeoJSONFeatureCollection {
 export interface DetourLineFeature {
   type: "Feature";
   properties: {
+    vehicle_class?: string;
     corridor: string;
     added_minutes: number;
     distance_km: number;
@@ -62,6 +63,25 @@ export interface DetourLineFeature {
     type: "LineString";
     coordinates: [number, number][];
   };
+}
+
+export interface BypassCorridorResult {
+  vehicle_class: string;
+  corridor: string;
+  distance_km: number;
+  added_minutes: number;
+  routing_source: string;
+  geojson: DetourLineFeature;
+}
+
+export interface MultiModalHandoff {
+  triggered: boolean;
+  reason: string;
+  last_safe_bus_stop?: string;
+  linkbike_station?: string;
+  walk_or_bike_target?: string;
+  estimated_transfer_mins?: number;
+  instruction?: string;
 }
 
 export interface FusionPayload {
@@ -106,8 +126,13 @@ export interface AgentTraceStep {
 
 export interface DetourMapUpdate {
   detour_geojson: DetourLineFeature;
+  agile_detour_geojson?: DetourLineFeature;
+  heavy_vehicle_bypass?: BypassCorridorResult;
+  agile_bypass?: BypassCorridorResult;
+  multi_modal_handoff?: MultiModalHandoff;
   advisory_en: string;
   advisory_bm: string;
+  advisory_zh?: string;
   routing_source?: string;
   bypass_corridor?: string;
   detour_distance_km?: number;

@@ -176,7 +176,7 @@ const SG_AIR_ITAM_POLY = [
   [100.282, 5.4005],
 ];
 
-// Elevated George Town -> Jalan Perak -> Tun Dr Lim Chong Eu Expy bypass coordinates
+// Elevated George Town -> Jalan Perak -> Tun Dr Lim Chong Eu Expy bypass coordinates (heavy buses)
 const FALLBACK_DETOUR_COORDS: [number, number][] = [
   [100.3385, 5.4148],
   [100.3338, 5.4145],
@@ -187,6 +187,15 @@ const FALLBACK_DETOUR_COORDS: [number, number][] = [
   [100.3136, 5.4032],
   [100.3174, 5.3986],
   [100.3245, 5.394],
+];
+
+// Secondary elevated rider corridor (Grab / Foodpanda agile bypass)
+const FALLBACK_AGILE_COORDS: [number, number][] = [
+  [100.3302, 5.4146],
+  [100.3215, 5.4138],
+  [100.3138, 5.4112],
+  [100.3155, 5.4018],
+  [100.3218, 5.3962],
 ];
 
 export function buildFallbackFusion(scenario: ScenarioMode): FusionPayload {
@@ -426,6 +435,7 @@ export async function runSimulatedAgentStream(
       detour_geojson: {
         type: "Feature",
         properties: {
+          vehicle_class: "heavy_vehicle_bypass",
           corridor: "Jalan Perak → Tun Dr Lim Chong Eu Expressway",
           added_minutes: 6,
           distance_km: 5.4,
@@ -436,8 +446,33 @@ export async function runSimulatedAgentStream(
           coordinates: FALLBACK_DETOUR_COORDS,
         },
       },
-      advisory_en: `FLASH FLOOD ALERT at Sungai Pinang (Jalan P. Ramlee, Jalan Sungai Pinang impassable). Rapid Penang routes (${routesStr}) diverted via Jalan Perak → Tun Dr Lim Chong Eu Expressway (5.4 km, +6 mins). Grab/Foodpanda riders: avoid low-lying stretches.`,
-      advisory_bm: `AMARAN BANJIR KILAT di Sungai Pinang (Jalan P. Ramlee, Jalan Sungai Pinang dinaiki air). Laluan Rapid Penang (${routesStr}) dilencongkan melalui Jalan Perak → Tun Dr Lim Chong Eu Expressway (5.4 km, +6 minit). Penunggang p-hailing: elakkan kawasan rendah.`,
+      agile_detour_geojson: {
+        type: "Feature",
+        properties: {
+          vehicle_class: "agile_bypass",
+          corridor: "Jalan Dato Keramat → Lorong Kulit → Jalan Jelutong",
+          added_minutes: 4,
+          distance_km: 4.2,
+          routing_source: "static_fallback",
+        },
+        geometry: {
+          type: "LineString",
+          coordinates: FALLBACK_AGILE_COORDS,
+        },
+      },
+      multi_modal_handoff: {
+        triggered: true,
+        reason: "Projected corridor delay (+24 mins) exceeds 20-minute threshold.",
+        last_safe_bus_stop: "Komtar Bus Terminal (Jalan Magazine, Platform 2)",
+        linkbike_station: "LinkBike Station 04 — Komtar / Prangin Mall",
+        walk_or_bike_target: "Jelutong / Jalan Perak Higher Ground (1.8 km)",
+        estimated_transfer_mins: 8,
+        instruction:
+          "Alight at Komtar Bus Terminal (Jalan Magazine, Platform 2) and switch to LinkBike Station 04 — Komtar / Prangin Mall or walk across higher ground toward Jelutong / Jalan Perak (~8 mins).",
+      },
+      advisory_en: `FLASH FLOOD ALERT at Sungai Pinang (Jalan P. Ramlee, Jalan Sungai Pinang impassable). Rapid Penang routes (${routesStr}) diverted via Jalan Perak → Tun Dr Lim Chong Eu Expressway (+6 mins). Grab/Foodpanda riders: take Jalan Dato Keramat → Lorong Kulit (+4 mins) and avoid low-lying stretches.`,
+      advisory_bm: `AMARAN BANJIR KILAT di Sungai Pinang (Jalan P. Ramlee, Jalan Sungai Pinang dinaiki air). Laluan Rapid Penang (${routesStr}) dilencongkan melalui Jalan Perak → Tun Dr Lim Chong Eu Expressway (+6 minit). Penunggang p-hailing: guna Jalan Dato Keramat → Lorong Kulit (+4 minit) & elakkan kawasan rendah.`,
+      advisory_zh: `突发洪水警报：Sungai Pinang（Jalan P. Ramlee、Jalan Sungai Pinang 无法通行）。Rapid Penang 巴士路线 (${routesStr}) 已改道至 Jalan Perak → Tun Dr Lim Chong Eu Expressway (+6 分钟)。外卖骑手请改走 Jalan Dato Keramat → Lorong Kulit 并避开低洼路段。`,
     };
 
     handlers.onToolResult?.({

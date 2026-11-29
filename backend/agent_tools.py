@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 import time
@@ -12,18 +13,37 @@ from gtfs_service import fetch_live_rapid_penang
 MODEL_ID = os.environ.get("GEMINI_MODEL_ID", "gemini-3-flash-preview")
 OSRM_BASE_URL = "https://router.project-osrm.org/route/v1/driving"
 
-# Station-specific flood-safe waypoints (lon, lat) routing around low-lying zones
+# Station-specific constraint-aware flood-safe waypoints (lon, lat):
+# - heavy_vehicle_bypass: wide arterial roads for 12m Rapid Penang buses
+# - agile_bypass: secondary elevated streets/alleys for Grab/Foodpanda riders
 SAFE_BYPASS_WAYPOINTS: dict[str, dict[str, Any]] = {
     "SG_PINANG": {
+        "heavy_corridor_name": "Jalan Perak → Tun Dr Lim Chong Eu Expressway",
         "waypoints": [
             (100.3385, 5.4148),  # Weld Quay Bus Terminal
             (100.3280, 5.4142),  # Komtar / Jalan Magazine
-            (100.3125, 5.4085),  # Jalan Perak (elevated inland bypass)
+            (100.3125, 5.4085),  # Jalan Perak (elevated inland arterial)
             (100.3245, 5.3940),  # Tun Dr Lim Chong Eu Expressway (Jelutong)
         ],
         "baseline_mins": 11,
+        "agile_corridor_name": "Jalan Dato Keramat → Lorong Kulit → Jalan Jelutong",
+        "agile_waypoints": [
+            (100.3302, 5.4146),  # Komtar / Prangin
+            (100.3215, 5.4138),  # Jalan Dato Keramat (elevated north edge)
+            (100.3138, 5.4112),  # Lorong Kulit / Stadium Bandaraya
+            (100.3155, 5.4018),  # Jalan Perak / Jalan Jelutong feeder
+            (100.3218, 5.3962),  # Jelutong Market dry hub
+        ],
+        "agile_baseline_mins": 9,
+        "handoff": {
+            "last_safe_bus_stop": "Komtar Bus Terminal (Jalan Magazine, Platform 2)",
+            "linkbike_station": "LinkBike Station 04 — Komtar / Prangin Mall",
+            "walk_or_bike_target": "Jelutong / Jalan Perak Higher Ground (1.8 km)",
+            "estimated_transfer_mins": 8,
+        },
     },
     "SG_AIR_ITAM": {
+        "heavy_corridor_name": "Jalan Macalister → Jalan Scotland → Jalan Masjid Negeri (Green Lane)",
         "waypoints": [
             (100.3280, 5.4142),  # Komtar
             (100.3168, 5.4178),  # Jalan Macalister
@@ -31,6 +51,20 @@ SAFE_BYPASS_WAYPOINTS: dict[str, dict[str, Any]] = {
             (100.3018, 5.4065),  # Jalan Masjid Negeri (Green Lane)
         ],
         "baseline_mins": 10,
+        "agile_corridor_name": "Jalan York → Jalan Scotland → Jalan Air Itam Bypass",
+        "agile_waypoints": [
+            (100.3220, 5.4150),  # Jalan Dato Keramat
+            (100.3105, 5.4152),  # Jalan York (secondary ridge)
+            (100.3045, 5.4130),  # Jalan Batu Gantung
+            (100.2992, 5.4068),  # Green Lane elevated junction
+        ],
+        "agile_baseline_mins": 8,
+        "handoff": {
+            "last_safe_bus_stop": "Penang General Hospital / Jalan Residensi Stop",
+            "linkbike_station": "LinkBike Station 18 — Jalan Macalister / Times Square",
+            "walk_or_bike_target": "Jalan Scotland → Green Lane Dry Hub (1.5 km)",
+            "estimated_transfer_mins": 7,
+        },
     },
 }
 
@@ -38,8 +72,8 @@ SYSTEM_PROMPT = """You are the JalanSmart MY Orchestrator Agent for Penang civic
 Follow this strict multi-agent investigation protocol:
 1. Always invoke `hydrology_sentinel_check` first to inspect JPS river telemetry across George Town.
 2. Next, invoke `transit_telemetry_impact` using any flagged flood zones (or 'ALL' if normal) to cross-reference live Rapid Penang GTFS-RT bus positions.
-3. If any station is in WARNING or DANGER status, invoke `dispatcher_compute_reroute` to compute safe corridor detours and bilingual (EN/BM) commuter & Grab/Foodpanda rider alerts.
-4. Conclude with a concise, high-signal operational summary."""
+3. If any station is in WARNING or DANGER status, invoke `dispatcher_compute_reroute` to compute dual constraint-based OSRM detours (heavy_vehicle_bypass for Rapid Penang buses + agile_bypass for Grab/Foodpanda riders), evaluate LinkBike multi-modal handoffs when delays exceed 20 minutes, and generate trilingual (EN/BM/ZH) advisories.
+4. Conclude with a concise, high-signal operational summary covering Hazard Status, Impacted Fleet, Dual Bypass, and Multi-Modal Handoff."""
 
 
 async def hydrology_sentinel_check(zone: str = "ALL") -> dict:
@@ -91,22 +125,21 @@ async def transit_telemetry_impact(flagged_station_keys: list[str]) -> dict:
     }
 
 
-async def dispatcher_compute_reroute(hazard_station_key: str, affected_routes: list[str]) -> dict:
-    """Queries OSRM for a road-snapped detour via flood-safe waypoints, falling back to static GeoJSON."""
-    stations = {s["station_key"]: s for s in get_hydrology_snapshot()}
-    st = stations.get(hazard_station_key, next(iter(stations.values())))
-
-    bypass_cfg = SAFE_BYPASS_WAYPOINTS.get(hazard_station_key, SAFE_BYPASS_WAYPOINTS["SG_PINANG"])
-    waypoints: list[tuple[float, float]] = bypass_cfg["waypoints"]
-    baseline_mins: int = bypass_cfg["baseline_mins"]
-
-    # Format OSRM coordinate string: "lon1,lat1;lon2,lat2;..."
+async def _query_osrm_corridor(
+    waypoints: list[tuple[float, float]],
+    baseline_mins: int,
+    corridor_label: str,
+    vehicle_class: str,
+    default_distance_km: float,
+    default_added_mins: int,
+) -> dict[str, Any]:
+    """Queries public OSRM for a single vehicle-class corridor with instant static GeoJSON fallback."""
     coord_str = ";".join(f"{lon},{lat}" for lon, lat in waypoints)
     osrm_url = f"{OSRM_BASE_URL}/{coord_str}"
 
     route_coords: list[list[float]] = [[lon, lat] for lon, lat in waypoints]
-    added_mins = 6
-    distance_km = 5.4
+    added_mins = default_added_mins
+    distance_km = default_distance_km
     routing_source = "static_fallback"
 
     try:
@@ -126,22 +159,86 @@ async def dispatcher_compute_reroute(hazard_station_key: str, affected_routes: l
             distance_km = round(best_route["distance"] / 1000, 1)
             routing_source = "osrm_live_road_snapped"
     except Exception:
-        # Graceful fallback keeps stage demo deterministic if OSRM rate-limits or drops
         pass
 
-    detour_geojson = {
-        "type": "Feature",
-        "properties": {
-            "corridor": st["safe_bypass"],
-            "added_minutes": added_mins,
-            "distance_km": distance_km,
-            "routing_source": routing_source,
-        },
-        "geometry": {
-            "type": "LineString",
-            "coordinates": route_coords,
+    return {
+        "vehicle_class": vehicle_class,
+        "corridor": corridor_label,
+        "distance_km": distance_km,
+        "added_minutes": added_mins,
+        "routing_source": routing_source,
+        "geojson": {
+            "type": "Feature",
+            "properties": {
+                "vehicle_class": vehicle_class,
+                "corridor": corridor_label,
+                "added_minutes": added_mins,
+                "distance_km": distance_km,
+                "routing_source": routing_source,
+            },
+            "geometry": {
+                "type": "LineString",
+                "coordinates": route_coords,
+            },
         },
     }
+
+
+async def dispatcher_compute_reroute(hazard_station_key: str, affected_routes: list[str]) -> dict:
+    """Computes dual constraint-based OSRM detours (heavy bus + agile rider), LinkBike handoff, and EN/BM/ZH advisories."""
+    stations = {s["station_key"]: s for s in get_hydrology_snapshot()}
+    st = stations.get(hazard_station_key, next(iter(stations.values())))
+
+    bypass_cfg = SAFE_BYPASS_WAYPOINTS.get(hazard_station_key, SAFE_BYPASS_WAYPOINTS["SG_PINANG"])
+
+    heavy_res, agile_res = await asyncio.gather(
+        _query_osrm_corridor(
+            waypoints=bypass_cfg["waypoints"],
+            baseline_mins=bypass_cfg["baseline_mins"],
+            corridor_label=bypass_cfg.get("heavy_corridor_name", st["safe_bypass"]),
+            vehicle_class="heavy_vehicle_bypass",
+            default_distance_km=5.4,
+            default_added_mins=6,
+        ),
+        _query_osrm_corridor(
+            waypoints=bypass_cfg["agile_waypoints"],
+            baseline_mins=bypass_cfg["agile_baseline_mins"],
+            corridor_label=bypass_cfg["agile_corridor_name"],
+            vehicle_class="agile_bypass",
+            default_distance_km=4.2,
+            default_added_mins=4,
+        ),
+    )
+
+    routing_source = heavy_res["routing_source"]
+    distance_km = heavy_res["distance_km"]
+    added_mins = heavy_res["added_minutes"]
+    detour_geojson = heavy_res["geojson"]
+    agile_detour_geojson = agile_res["geojson"]
+
+    # Total corridor delay includes flood queue penalty (+18m DANGER / +8m WARNING) + bypass delta
+    corridor_delay_mins = (18 if st["status"] == "DANGER" else 8) + added_mins
+    handoff_cfg = bypass_cfg["handoff"]
+    multi_modal_handoff = (
+        {
+            "triggered": True,
+            "reason": f"Projected corridor delay (+{corridor_delay_mins} mins) exceeds 20-minute threshold.",
+            "last_safe_bus_stop": handoff_cfg["last_safe_bus_stop"],
+            "linkbike_station": handoff_cfg["linkbike_station"],
+            "walk_or_bike_target": handoff_cfg["walk_or_bike_target"],
+            "estimated_transfer_mins": handoff_cfg["estimated_transfer_mins"],
+            "instruction": (
+                f"Alight at {handoff_cfg['last_safe_bus_stop']} and switch to {handoff_cfg['linkbike_station']} "
+                f"or walk across higher ground toward {handoff_cfg['walk_or_bike_target']} "
+                f"(~{handoff_cfg['estimated_transfer_mins']} mins)."
+            ),
+        }
+        if corridor_delay_mins >= 20 or st["status"] == "DANGER"
+        else {
+            "triggered": False,
+            "reason": f"Delay (+{corridor_delay_mins} mins) below 20-minute multi-modal threshold.",
+        }
+    )
 
     routes_str = ", ".join(affected_routes) if affected_routes else "301, 302"
     blocked_str = ", ".join(st["affected_roads"]) if st["affected_roads"] else st["name"]
@@ -151,16 +248,26 @@ async def dispatcher_compute_reroute(hazard_station_key: str, affected_routes: l
         "bypass_corridor": st["safe_bypass"],
         "detour_distance_km": distance_km,
         "added_travel_time_mins": added_mins,
+        "projected_corridor_delay_mins": corridor_delay_mins,
         "detour_geojson": detour_geojson,
+        "agile_detour_geojson": agile_detour_geojson,
+        "heavy_vehicle_bypass": heavy_res,
+        "agile_bypass": agile_res,
+        "multi_modal_handoff": multi_modal_handoff,
         "advisory_en": (
             f"FLASH FLOOD ALERT at {st['name']} ({blocked_str} impassable). "
             f"Rapid Penang routes ({routes_str}) diverted via {st['safe_bypass']} "
-            f"({distance_km} km, +{added_mins} mins). Grab/Foodpanda riders: avoid low-lying stretches."
+            f"(+{added_mins} mins). Grab/Foodpanda riders: take {agile_res['corridor']} (+{agile_res['added_minutes']} mins) and avoid low-lying stretches."
         ),
         "advisory_bm": (
             f"AMARAN BANJIR KILAT di {st['name']} ({blocked_str} dinaiki air). "
             f"Laluan Rapid Penang ({routes_str}) dilencongkan melalui {st['safe_bypass']} "
-            f"({distance_km} km, +{added_mins} minit). Penunggang p-hailing: elakkan kawasan rendah."
+            f"(+{added_mins} minit). Penunggang p-hailing: guna {agile_res['corridor']} (+{agile_res['added_minutes']} minit) & elakkan kawasan rendah."
+        ),
+        "advisory_zh": (
+            f"突发洪水警报：{st['name']}（{blocked_str} 无法通行）。"
+            f"Rapid Penang 巴士路线 ({routes_str}) 已改道至 {st['safe_bypass']} "
+            f"(+{added_mins} 分钟)。外卖骑手请改走 {agile_res['corridor']} 并避开低洼路段。"
         ),
     }
 
@@ -307,8 +414,13 @@ async def _run_deterministic_protocol_stream(reason: str) -> AsyncGenerator[str,
             "map_update",
             {
                 "detour_geojson": reroute_result["detour_geojson"],
+                "agile_detour_geojson": reroute_result.get("agile_detour_geojson"),
+                "heavy_vehicle_bypass": reroute_result.get("heavy_vehicle_bypass"),
+                "agile_bypass": reroute_result.get("agile_bypass"),
+                "multi_modal_handoff": reroute_result.get("multi_modal_handoff"),
                 "advisory_en": reroute_result["advisory_en"],
                 "advisory_bm": reroute_result["advisory_bm"],
+                "advisory_zh": reroute_result.get("advisory_zh"),
                 "routing_source": reroute_result["routing_source"],
                 "bypass_corridor": reroute_result["bypass_corridor"],
                 "detour_distance_km": reroute_result["detour_distance_km"],
@@ -447,8 +559,13 @@ async def run_orchestrator_stream(user_query: str) -> AsyncGenerator[str, None]:
                         "map_update",
                         {
                             "detour_geojson": result["detour_geojson"],
+                            "agile_detour_geojson": result.get("agile_detour_geojson"),
+                            "heavy_vehicle_bypass": result.get("heavy_vehicle_bypass"),
+                            "agile_bypass": result.get("agile_bypass"),
+                            "multi_modal_handoff": result.get("multi_modal_handoff"),
                             "advisory_en": result["advisory_en"],
                             "advisory_bm": result["advisory_bm"],
+                            "advisory_zh": result.get("advisory_zh"),
                             "routing_source": result.get("routing_source"),
                             "bypass_corridor": result.get("bypass_corridor"),
                             "detour_distance_km": result.get("detour_distance_km"),

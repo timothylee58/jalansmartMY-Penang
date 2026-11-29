@@ -1,11 +1,14 @@
 "use client";
 
 import { useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import {
+  Bike,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clock,
+  Code2,
   Copy,
   FileCode2,
   Loader2,
@@ -52,7 +55,10 @@ function summarizeStepOutput(step: AgentTraceStep): string | null {
     const km = out.detour_distance_km ?? "";
     const mins = out.added_travel_time_mins ?? "";
     const src = out.routing_source === "osrm_live_road_snapped" ? "OSRM Live" : "Static Fallback";
-    return `${corridor} (${km} km, +${mins}m • ${src})`;
+    const agile = out.agile_bypass as Record<string, unknown> | undefined;
+    return `${corridor} (${km} km, +${mins}m • ${src})${
+      agile ? ` | Riders: ${String(agile.corridor)}` : ""
+    }`;
   }
 
   return null;
@@ -68,11 +74,12 @@ export default function AgentTracePanel({
   totalDurationMs,
 }: AgentTracePanelProps) {
   const [openSkillSlug, setOpenSkillSlug] = useState<string | null>(null);
-  const [copiedLang, setCopiedLang] = useState<"en" | "bm" | null>(null);
+  const [openJsonSlug, setOpenJsonSlug] = useState<string | null>(null);
+  const [copiedLang, setCopiedLang] = useState<"en" | "bm" | "zh" | null>(null);
 
   const skillBySlug = new Map(skills.map((s) => [s.slug, s]));
 
-  const handleCopy = async (lang: "en" | "bm", text: string) => {
+  const handleCopy = async (lang: "en" | "bm" | "zh", text: string) => {
     try {
       await navigator.clipboard.writeText(text);
       setCopiedLang(lang);
@@ -115,98 +122,159 @@ export default function AgentTracePanel({
         </div>
       </div>
 
-      {/* 3-Step 1-to-1 Antigravity Skill Trace */}
-      <div className="space-y-2">
-        {steps.map((step) => {
-          const skillDef = skillBySlug.get(step.skill);
-          const isOpen = openSkillSlug === step.skill;
-          const summaryLine = summarizeStepOutput(step);
+      {/* Staggered Framer Motion 3-Step Antigravity Skill Trace */}
+      <div className="space-y-2.5">
+        <AnimatePresence>
+          {steps.map((step, index) => {
+            const skillDef = skillBySlug.get(step.skill);
+            const isSkillOpen = openSkillSlug === step.skill;
+            const isJsonOpen = openJsonSlug === step.skill;
+            const summaryLine = summarizeStepOutput(step);
 
-          const statusPill =
-            step.status === "done"
-              ? "border-emerald-500/35 bg-emerald-500/15 text-emerald-300"
-              : step.status === "running"
-                ? "border-sky-500/40 bg-sky-500/15 text-sky-300"
-                : "border-slate-700 bg-slate-900 text-slate-400";
+            const statusPill =
+              step.status === "done"
+                ? "border-emerald-500/35 bg-emerald-500/15 text-emerald-300"
+                : step.status === "running"
+                  ? "border-sky-500/40 bg-sky-500/15 text-sky-300"
+                  : "border-slate-700 bg-slate-900 text-slate-400";
 
-          return (
-            <div
-              key={step.skill}
-              className={`rounded-lg border transition-colors ${
-                step.status === "running"
-                  ? "border-sky-500/50 bg-sky-950/20"
-                  : step.status === "done"
-                    ? "border-slate-800 bg-slate-900/75"
-                    : "border-slate-800/70 bg-slate-950/60"
-              }`}
-            >
-              <div className="p-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-slate-800 font-mono text-[11px] font-bold text-slate-200">
-                      {step.step}
-                    </span>
-                    <span className="truncate text-xs font-semibold text-slate-100">{step.agent}</span>
+            return (
+              <motion.div
+                key={step.skill}
+                initial={{ opacity: 0, x: 30 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ delay: index * 0.08, duration: 0.28 }}
+                className={`rounded-lg border shadow-md transition-colors ${
+                  step.status === "running"
+                    ? "border-sky-500/55 bg-sky-950/25 shadow-sky-900/20"
+                    : step.status === "done"
+                      ? "border-slate-700/80 bg-slate-900/80"
+                      : "border-slate-800/70 bg-slate-950/60"
+                }`}
+              >
+                <div className="p-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-slate-800 font-mono text-[11px] font-bold text-sky-300">
+                        {step.step}
+                      </span>
+                      <span className="truncate text-xs font-semibold text-slate-100">
+                        {step.agent}
+                      </span>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {step.latency_ms !== undefined && (
+                        <span className="font-mono text-[10px] text-slate-400">
+                          {step.latency_ms}ms
+                        </span>
+                      )}
+                      <span
+                        className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${statusPill}`}
+                      >
+                        {step.status === "running" && (
+                          <Loader2 className="h-2.5 w-2.5 animate-spin text-amber-400" />
+                        )}
+                        {step.status === "done" && <CheckCircle2 className="h-2.5 w-2.5" />}
+                        {step.status.toUpperCase()}
+                      </span>
+                    </div>
                   </div>
 
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {step.latency_ms !== undefined && (
-                      <span className="font-mono text-[10px] text-slate-400">{step.latency_ms}ms</span>
+                  {/* 1-to-1 Skill Path & Toggles */}
+                  <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+                    <code className="rounded bg-slate-950/90 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300/90">
+                      {step.skill_path}
+                    </code>
+                    <div className="flex items-center gap-1">
+                      {step.output && (
+                        <button
+                          type="button"
+                          onClick={() => setOpenJsonSlug(isJsonOpen ? null : step.skill)}
+                          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-sky-300/80 hover:bg-slate-800 hover:text-sky-200"
+                        >
+                          <Code2 className="h-3 w-3" />
+                          JSON
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setOpenSkillSlug(isSkillOpen ? null : step.skill)}
+                        className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+                      >
+                        <FileCode2 className="h-3 w-3" />
+                        SKILL.md
+                        {isSkillOpen ? (
+                          <ChevronUp className="h-3 w-3" />
+                        ) : (
+                          <ChevronDown className="h-3 w-3" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="mt-1 font-mono text-[10px] text-slate-400">
+                    tool: <span className="text-sky-300">{step.tool}()</span>
+                  </div>
+
+                  {summaryLine && (
+                    <div className="mt-2 rounded border border-slate-800 bg-slate-950/85 px-2 py-1.5 text-[11px] text-slate-200">
+                      {summaryLine}
+                    </div>
+                  )}
+
+                  {/* Animated Compact JSON Payload Drawer */}
+                  <AnimatePresence>
+                    {isJsonOpen && step.output && (
+                      <motion.pre
+                        initial={{ opacity: 0, height: 0 }}
+                        animate={{ opacity: 1, height: "auto" }}
+                        exit={{ opacity: 0, height: 0 }}
+                        className="mt-2 max-h-36 overflow-auto rounded-md border border-slate-800 bg-slate-950 p-2 font-mono text-[10px] text-sky-200/85"
+                      >
+                        {JSON.stringify(step.output, null, 2)}
+                      </motion.pre>
                     )}
-                    <span className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${statusPill}`}>
-                      {step.status === "running" && <Loader2 className="h-2.5 w-2.5 animate-spin" />}
-                      {step.status === "done" && <CheckCircle2 className="h-2.5 w-2.5" />}
-                      {step.status.toUpperCase()}
-                    </span>
-                  </div>
+                  </AnimatePresence>
                 </div>
 
-                {/* 1-to-1 Skill Path & Tool Call */}
-                <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
-                  <code className="rounded bg-slate-950/90 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300/90">
-                    {step.skill_path}
-                  </code>
-                  <button
-                    type="button"
-                    onClick={() => setOpenSkillSlug(isOpen ? null : step.skill)}
-                    className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-slate-400 hover:bg-slate-800 hover:text-slate-200"
-                  >
-                    <FileCode2 className="h-3 w-3" />
-                    SKILL.md
-                    {isOpen ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
-                  </button>
-                </div>
-
-                <div className="mt-1 font-mono text-[10px] text-slate-400">
-                  tool: <span className="text-sky-300">{step.tool}()</span>
-                </div>
-
-                {summaryLine && (
-                  <div className="mt-2 rounded border border-slate-800 bg-slate-950/80 px-2 py-1.5 text-[11px] text-slate-200">
-                    {summaryLine}
+                {/* Expandable live SKILL.md viewer for pitch video proof */}
+                {isSkillOpen && skillDef && (
+                  <div className="border-t border-slate-800 bg-slate-950/95 p-2.5">
+                    <pre className="max-h-44 overflow-auto whitespace-pre-wrap font-mono text-[10px] leading-relaxed text-slate-300">
+                      {skillDef.content}
+                    </pre>
                   </div>
                 )}
-              </div>
-
-              {/* Expandable live SKILL.md viewer for pitch video proof */}
-              {isOpen && skillDef && (
-                <div className="border-t border-slate-800 bg-slate-950/95 p-2.5">
-                  <pre className="max-h-44 overflow-auto whitespace-pre-wrap font-mono text-[10px] leading-relaxed text-slate-300">
-                    {skillDef.content}
-                  </pre>
-                </div>
-              )}
-            </div>
-          );
-        })}
+              </motion.div>
+            );
+          })}
+        </AnimatePresence>
       </div>
 
-      {/* Bilingual Commuter & Rider Dispatch Advisories */}
+      {/* Multi-Modal LinkBike Handoff Card */}
+      {detour?.multi_modal_handoff?.triggered && (
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="rounded-lg border border-indigo-500/40 bg-indigo-950/30 p-2.5"
+        >
+          <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-indigo-300">
+            <Bike className="h-3.5 w-3.5 text-indigo-400" />
+            Multi-Modal LinkBike Handoff
+          </div>
+          <p className="mt-1 text-xs leading-relaxed text-indigo-100">
+            {detour.multi_modal_handoff.instruction}
+          </p>
+        </motion.div>
+      )}
+
+      {/* Trilingual Commuter & Rider Dispatch Advisories (EN / BM / ZH) */}
       <div className="space-y-2 border-t border-slate-800/90 pt-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-amber-400">
             <ShieldAlert className="h-3.5 w-3.5" />
-            Bilingual Dispatch Advisories (EN / BM)
+            Trilingual Dispatch Advisories (EN / BM / 中文)
           </div>
           {isStreaming && (
             <span className="inline-flex items-center gap-1 text-[10px] text-sky-400">
@@ -218,10 +286,10 @@ export default function AgentTracePanel({
 
         {detour ? (
           <div className="space-y-2">
-            <div className="rounded-lg border border-red-500/30 bg-red-950/20 p-2.5">
+            <div className="rounded-lg border border-red-500/35 bg-red-950/20 p-2.5">
               <div className="mb-1 flex items-center justify-between">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-red-300">
-                  English — Commuters & Grab/Foodpanda Riders
+                  English — Commuters &amp; Grab/Foodpanda Riders
                 </span>
                 <button
                   type="button"
@@ -235,10 +303,10 @@ export default function AgentTracePanel({
               <p className="text-xs leading-relaxed text-slate-100">{detour.advisory_en}</p>
             </div>
 
-            <div className="rounded-lg border border-amber-500/30 bg-amber-950/20 p-2.5">
+            <div className="rounded-lg border border-amber-500/35 bg-amber-950/20 p-2.5">
               <div className="mb-1 flex items-center justify-between">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
-                  Bahasa Melayu — Penumpang & Penunggang P-Hailing
+                  Bahasa Melayu — Penumpang &amp; Penunggang P-Hailing
                 </span>
                 <button
                   type="button"
@@ -251,12 +319,31 @@ export default function AgentTracePanel({
               </div>
               <p className="text-xs leading-relaxed text-slate-100">{detour.advisory_bm}</p>
             </div>
+
+            {detour.advisory_zh && (
+              <div className="rounded-lg border border-sky-500/35 bg-sky-950/20 p-2.5">
+                <div className="mb-1 flex items-center justify-between">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-sky-300">
+                    中文 — 槟城巴士乘客与外卖骑手警报
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleCopy("zh", detour.advisory_zh || "")}
+                    className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-slate-300 hover:bg-slate-800"
+                  >
+                    <Copy className="h-3 w-3" />
+                    {copiedLang === "zh" ? "已复制" : "复制"}
+                  </button>
+                </div>
+                <p className="text-xs leading-relaxed text-slate-100">{detour.advisory_zh}</p>
+              </div>
+            )}
           </div>
         ) : (
           <div className="rounded-lg border border-dashed border-slate-800 bg-slate-950/50 p-3 text-xs text-slate-400">
             Toggle <strong className="text-amber-300">Heavy Rain</strong> or{" "}
-            <strong className="text-red-400">Flash Flood</strong> above to trigger the autonomous
-            OSRM detour &amp; bilingual EN/BM dispatch agent.
+            <strong className="text-red-400">Flash Flood</strong> above to trigger dual OSRM
+            detours, LinkBike handoff, and trilingual EN / BM / 中文 advisories.
           </div>
         )}
       </div>
