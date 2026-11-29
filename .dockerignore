@@ -1,0 +1,10 @@
+# Exclude frontend, local virtualenvs, secrets, and caches from Cloud Run upload
+frontend/
+backend/.venv/
+backend/.env
+backend/__pycache__/
+**/__pycache__/
+*.pyc
+.git/
+.DS_Store
+*.log
