@@ -6,8 +6,10 @@ import type {
 } from "@/types/telemetry";
 
 export const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "") ||
-  "https://jalansmart-my-779861958572.asia-southeast1.run.app";
+  process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "") ??
+  (typeof window !== "undefined" && window.location.hostname.endsWith(".run.app")
+    ? ""
+    : "https://jalansmart-my-779861958572.asia-southeast1.run.app");
 
 export async function fetchFusionTelemetry(refresh = false): Promise<FusionPayload> {
   const res = await fetch(`${API_BASE_URL}/api/telemetry/fusion?refresh=${refresh}`, {

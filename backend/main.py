@@ -7,6 +7,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from agent_tools import run_orchestrator_stream
@@ -369,3 +370,19 @@ async def list_antigravity_skills() -> dict[str, Any]:
             }
         )
     return {"skills": skills}
+
+
+# Serve Next.js static export at "/" when bundled (same-origin unified Cloud Run deployment)
+FRONTEND_DIST_DIR = REPO_ROOT / "frontend" / "out"
+if FRONTEND_DIST_DIR.exists():
+    app.mount("/", StaticFiles(directory=str(FRONTEND_DIST_DIR), html=True), name="frontend")
+else:
+    @app.get("/", tags=["System"])
+    async def root_info() -> dict[str, Any]:
+        return {
+            "service": "JalanSmart MY API",
+            "docs": "/docs",
+            "health": "/api/health",
+            "telemetry_state": "/api/telemetry/state",
+            "agent_stream": "/api/agent/stream",
+        }
