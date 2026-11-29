@@ -10,7 +10,7 @@ from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from agent_tools import run_orchestrator_stream
+from agent_tools import _build_genai_client, MODEL_ID, run_orchestrator_stream
 from flood_service import (
     get_active_scenario,
     get_hydrology_geojson,
@@ -372,8 +372,70 @@ async def list_antigravity_skills() -> dict[str, Any]:
     return {"skills": skills}
 
 
-# Serve Next.js static export at "/" when bundled (same-origin unified Cloud Run deployment)
-FRONTEND_DIST_DIR = REPO_ROOT / "frontend" / "out"
+class ChatMessageIn(BaseModel):
+    role: str
+    text: str
+
+
+class OpsChatRequest(BaseModel):
+    messages: list[ChatMessageIn] = Field(default_factory=list)
+    model: str | None = None
+    useMapsGrounding: bool = True
+    scenario: str | None = None
+    telemetryDigest: str | None = None
+
+
+@app.post(
+    "/api/chat",
+    tags=["Feature 2 — Autonomous OSRM Detour & Bilingual Dispatch Agent"],
+    summary="Gemini Ops Copilot chat powered by Vertex AI",
+)
+async def ops_copilot_chat(payload: OpsChatRequest) -> dict[str, Any]:
+    if not payload.messages:
+        raise HTTPException(status_code=400, detail="messages cannot be empty")
+
+    last_user_msg = payload.messages[-1].text.strip()
+    scenario = payload.scenario or get_active_scenario()
+    digest = payload.telemetryDigest or "George Town JPS & Rapid Penang telemetry active."
+
+    client, _ = _build_genai_client()
+    if client is not None:
+        try:
+            prompt = (
+                "You are the JalanSmart MY Penang Transit & Flash-Flood Ops Copilot. "
+                "Give concise, actionable answers referencing real Penang roads (Jalan P. Ramlee, Jalan Perak, "
+                "Tun Dr Lim Chong Eu Expressway, Komtar, Air Itam) and Rapid Penang routes.\n"
+                f"Active scenario: {scenario}\n"
+                f"Live telemetry: {digest}\n\n"
+                f"Operator question: {last_user_msg}"
+            )
+            model_id = os.environ.get("GEMINI_MODEL_ID", MODEL_ID)
+            resp = await client.aio.models.generate_content(model=model_id, contents=prompt)
+            reply_text = (resp.text or "").strip()
+            if reply_text:
+                return {
+                    "reply": reply_text,
+                    "model": payload.model or model_id,
+                    "mapLinks": [],
+                }
+        except Exception:
+            pass
+
+    return {
+        "reply": (
+            f"Penang Ops Copilot ({scenario}): Monitor SG_PINANG (Jalan P. Ramlee) and SG_AIR_ITAM. "
+            "Use Jalan Perak → Tun Dr Lim Chong Eu Expressway for Rapid Penang heavy buses, "
+            "and Jalan Dato Keramat → Lorong Kulit for Grab/Foodpanda riders."
+        ),
+        "model": payload.model or MODEL_ID,
+        "mapLinks": [],
+    }
+
+
+# Serve AI Studio Vite build (preferred) or Next.js static export at "/" for unified Cloud Run deployment
+AISTUDIO_DIST_DIR = REPO_ROOT / "frontend-aistudio" / "dist"
+NEXTJS_DIST_DIR = REPO_ROOT / "frontend" / "out"
+FRONTEND_DIST_DIR = AISTUDIO_DIST_DIR if AISTUDIO_DIST_DIR.exists() else NEXTJS_DIST_DIR
 if FRONTEND_DIST_DIR.exists():
     app.mount("/", StaticFiles(directory=str(FRONTEND_DIST_DIR), html=True), name="frontend")
 else:

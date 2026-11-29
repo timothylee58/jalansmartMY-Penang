@@ -1,0 +1,8 @@
+{
+  "name": "JalanSmart MY",
+  "description": "An autonomous multi-agent civic transit and flood-disruption intelligence system built for Penang commuters, tourists, and delivery riders (Grab/Foodpanda). Instead of passive map overlays, specialist AI agents actively correlate real-time hydrological telemetry with live bus feeds to trigger proactive rerouting before commuters get stranded. \n(Built for GDG Georgetown: Road-To-DevFest: Buildathon)",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

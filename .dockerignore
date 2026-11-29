@@ -2,10 +2,11 @@
 backend/.venv/
 backend/.env
 backend/__pycache__/
-frontend/node_modules/
-frontend/.next/
-frontend/out/
-frontend/.env.local
+frontend/
+frontend-aistudio/node_modules/
+frontend-aistudio/dist/
+frontend-aistudio/.env
+frontend-aistudio/.env.local
 **/__pycache__/
 *.pyc
 .git/

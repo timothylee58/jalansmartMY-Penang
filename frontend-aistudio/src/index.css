@@ -1,0 +1,75 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    background-color: #020617;
+    color: #f1f5f9;
+    font-family: var(--font-sans);
+  }
+}
+
+/* Google Maps Photorealistic 3D web component explicit dimensions */
+gmp-map-3d {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Google Maps dark InfoWindow polish */
+.gm-style .gm-style-iw-c {
+  background-color: rgba(15, 23, 42, 0.96) !important;
+  color: #f1f5f9 !important;
+  border: 1px solid rgba(51, 65, 85, 0.9) !important;
+  border-radius: 10px !important;
+  padding: 10px 12px !important;
+  box-shadow: 0 12px 28px -6px rgba(2, 6, 23, 0.85) !important;
+}
+
+.gm-style .gm-style-iw-d {
+  overflow: auto !important;
+}
+
+.gm-style .gm-style-iw-tc::after {
+  background: rgba(15, 23, 42, 0.96) !important;
+}
+
+.gm-ui-hover-effect > span {
+  background-color: #cbd5e1 !important;
+}
+
+/* Subtle custom dark scrollbar */
+.command-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.command-scroll::-webkit-scrollbar-track {
+  background: rgba(15, 23, 42, 0.5);
+}
+
+.command-scroll::-webkit-scrollbar-thumb {
+  background: rgba(51, 65, 85, 0.85);
+  border-radius: 9999px;
+}
+
+.command-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(71, 85, 105, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
