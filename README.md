@@ -54,11 +54,10 @@ jalansmartMY-Penang/
 
 ---
 
-## Live Cloud Run Backend (GCP Project `jalansmart-penangmy`)
+## Live Cloud Run Backend
 
-- **Project ID:** `jalansmart-penangmy` (Project Number: `374068279512`)
-- **Cloud Run Region:** `asia-southeast1`
-- **Live HTTPS Base URL:** `https://jalansmart-backend-374068279512.asia-southeast1.run.app`
+- **Primary Backend URL (`jalansmart-my`):** `https://jalansmart-my-779861958572.asia-southeast1.run.app` (`gen-lang-client-0032034863`, `asia-southeast1`)
+- **Mirror Backend URL (`jalansmart-backend`):** `https://jalansmart-backend-374068279512.asia-southeast1.run.app` (`jalansmart-penangmy`, `asia-southeast1`)
 - **Vertex AI Model:** `gemini-3-flash-preview` (`GOOGLE_CLOUD_LOCATION=global`)
 
 ### AI Studio Build Integration (via GitHub & Cloud Run)
@@ -66,7 +65,7 @@ jalansmartMY-Penang/
    ```ts
    const API_BASE =
      import.meta.env.VITE_API_URL ||
-     "https://jalansmart-backend-374068279512.asia-southeast1.run.app";
+     "https://jalansmart-my-779861958572.asia-southeast1.run.app";
    ```
 2. **Endpoints Ready for AI Studio:**
    - `GET {API_BASE}/api/health` — Live Vertex AI & GCP project check
